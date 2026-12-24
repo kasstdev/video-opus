@@ -1,0 +1,28 @@
+The Broken String — Asset Sources & Licences
+
+Artwork     All visuals are drawn procedurally in code (print.js, motifs.js, prints.js, main.js):
+            washi paper, cherrywood block grain, baren hand-rubbing texture, goma-zuri ink speckles,
+            per-pixel bokashi skies, carved sumi key lines, Cedar Pier, coastal pine, bamboo grove,
+            harbour watchtower, fishing boats, child silhouette, beni-red diamond kite, and chipped kite seal.
+            Original compositions; no existing print, film frame, character, logo or brand is reproduced.
+
+Music       Original score (score.py).
+            - Shamisen & Koto: physically modelled plucked strings (core/audio/pluck.py, synthesis only).
+            - Shakuhachi: processed samples from "recorder" (VCSL, CC0 1.0) and "flute" (VSCO 2 CE, CC0 1.0).
+            - Taiko & Shime-daiko: synthesis layered with "gran_cassa", "toms", and "frame_drum" (VCSL, CC0 1.0).
+            - Hyoshigi: synthesis layered with "woodblock" (VCSL, CC0 1.0) and "claves" (VSCO 2 CE, CC0 1.0).
+            - Small Temple Bell: synthesis layered with "gong2" (VCSL, CC0 1.0).
+            Samples (CC0 1.0): Versilian Studios / Sam Gossner — VSCO 2 CE (https://github.com/sgossner/VSCO-2-CE)
+            and VCSL (https://github.com/sgossner/VCSL) — used under CC0 1.0 Public Domain Dedication.
+
+Sound FX    Synthesized procedurally in code (mix.py + core/audio/sfx.py). No external recordings.
+
+Fonts       - Shippori Mincho B1 (FONTDASU), SIL Open Font License 1.1 (fonts/OFL-Shippori.txt),
+              sourced from https://github.com/google/fonts/tree/main/ofl/shipporiminchob1
+            - Yuji Syuku (Kinuta Font Factory), SIL Open Font License 1.1 (fonts/OFL-Yuji.txt),
+              sourced from https://github.com/google/fonts/tree/main/ofl/yujisyuku
+            Self-hosted Latin subsets in fonts/.
+
+Reference   Grammar studied (not copied): Utagawa Hiroshige woodblock rain & extreme foreground framing,
+            Japanese emakimono handscroll format, and Albert Lamorisse's "The Red Balloon" (1956)
+            for wordless red-object visual storytelling.
