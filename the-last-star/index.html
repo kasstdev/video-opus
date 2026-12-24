@@ -1,0 +1,399 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>The Last Star</title>
+<link rel="stylesheet" href="/core/fonts/fonts.css">
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style>
+</head><body><canvas id="c" width="1920" height="1080"></canvas>
+<script>
+// "The Last Star" — a Neon Tubes film (Lemo-Opuscar style 77), written entirely in code.
+// Christmas Eve, rain. The street's signs strike one by one, but the star on the neon tree cracks and dies.
+// A small neon bird carries a spark sign to sign, up the tree, and the star strikes again.
+const W = 1920, H = 1080, GROUND = 780, BEAT = 0.5;
+const C = document.getElementById('c'), X = C.getContext('2d');
+const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const lerp = (a, b, t) => a + (b - a) * t;
+const ss = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+
+const GAS = {
+  neon: '#ff3a14', argon: '#3d75ff', gold: '#ffc23a', pink: '#ff3d9e', green: '#2bff7e',
+  warm: '#fff0c0', bird: '#1ff2d9', star: '#fff2a0', white: '#f4f0ff'
+};
+
+// ---------- strike / off envelopes ----------
+function strike(t, t0, off = 1e9, seed = 0) {
+  if (t < t0) return 0;
+  const d = t - t0;
+  let v;
+  if (d < 0.05) v = 1; else if (d < 0.12) v = 0; else if (d < 0.2) v = 0.7; else if (d < 0.26) v = 0;
+  else if (d < 0.36) v = lerp(0.4, 1, (d - 0.26) / 0.1); else v = 1;
+  if (t >= off) { const e = t - off; v = e < 0.04 ? 1.2 : e < 0.09 ? 0.2 : e < 0.14 ? 0.5 : 0; }
+  return v * (1 + 0.03 * Math.sin(t * 2 * Math.PI * 6 + seed * 3.1));
+}
+
+// ---------- schedule ----------
+const T = {
+  open: 1.6, bell: 5.5, cane: 6.0, flake: 6.5, noel: 7.0, tree: 8.0,
+  starTry: 9.5, crack: 12.0,
+  bird: 14.0, hop0: 14.75, hopLen: 1.75, starLife: 23.0, orn: 23.5, banner: 25.0,
+  offs: 33.0, bannerOff: 36.5, credit: 37.5, DUR: 42
+};
+const OFF = { open: 33.0, bell: 33.5, cane: 34.0, flake: 34.5, noel: 35.0, tree: 35.5 };
+window.DUR = T.DUR;
+
+// ---------- static layers ----------
+const WX0 = -400, WX1 = 2320, WY0 = -500;
+function mk(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+const wall = mk(WX1 - WX0, GROUND - WY0);
+(() => {
+  const g = wall.getContext('2d');
+  g.fillStyle = '#100c0e'; g.fillRect(0, 0, wall.width, wall.height);
+  // buildings with different facings
+  const blocks = [[0, 560, '#140f11'], [560, 1180, '#121014'], [1180, 1740, '#15100f'], [1740, 2720, '#110e12']];
+  for (const [a, b, col] of blocks) {
+    g.fillStyle = col; g.fillRect(a, 120 + hash(a) * 80, b - a, wall.height);
+    // bricks
+    for (let y = 200; y < wall.height; y += 18) for (let x = a + ((y / 18) % 2) * 22; x < b; x += 44) {
+      const r = hash(x * 0.37 + y * 1.91);
+      g.fillStyle = `rgba(${40 + r * 30},${22 + r * 14},${22 + r * 12},${0.35 + r * 0.25})`;
+      g.fillRect(x + 1, y + 1, 41, 15);
+    }
+    g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(b - 6, 0, 12, wall.height); // drainpipe/gap
+  }
+  // night sky above rooftops
+  const sky = g.createLinearGradient(0, 0, 0, 260); sky.addColorStop(0, '#05060c'); sky.addColorStop(1, '#0b0a12');
+  g.globalCompositeOperation = 'destination-over'; g.fillStyle = sky; g.fillRect(0, 0, wall.width, 300);
+  g.globalCompositeOperation = 'source-over';
+  // dim upper windows (some warm, mostly dark)
+  for (let i = 0; i < 26; i++) {
+    const x = 60 + hash(i * 7.7) * (wall.width - 160), y = 260 + hash(i * 3.3) * 150;
+    const lit = hash(i * 9.1) > 0.75;
+    g.fillStyle = lit ? 'rgba(255,170,90,0.16)' : 'rgba(30,34,48,0.7)';
+    g.fillRect(x, y, 46, 62); g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(x + 21, y, 4, 62);
+  }
+  // shopfront at street level: shutters and dim doors
+  for (let x = 0; x < wall.width; x += 330) {
+    g.fillStyle = '#0b0a0d'; g.fillRect(x + 30, GROUND - WY0 - 190, 270, 190);
+    g.fillStyle = 'rgba(70,70,80,0.18)';
+    for (let y = GROUND - WY0 - 185; y < GROUND - WY0; y += 9) g.fillRect(x + 34, y, 262, 3);
+  }
+  g.fillStyle = '#1c1a1e'; g.fillRect(0, GROUND - WY0 - 8, wall.width, 8); // kerb
+})();
+
+const asphalt = mk(WX1 - WX0, 700);
+(() => {
+  const g = asphalt.getContext('2d');
+  const img = g.createImageData(asphalt.width, asphalt.height), d = img.data;
+  const puddles = [[260, 120, 230, 40], [900, 70, 300, 34], [1500, 200, 380, 70], [2000, 90, 200, 30], [620, 330, 420, 90], [1300, 470, 520, 120]];
+  for (let y = 0; y < asphalt.height; y++) for (let x = 0; x < asphalt.width; x++) {
+    const i = (y * asphalt.width + x) * 4, n = hash(x * 0.913 + y * 7.31);
+    let a = 0.72 + n * 0.12;
+    for (const [px, py, rx, ry] of puddles) {
+      const q = ((x - px) / rx) ** 2 + ((y - py) / ry) ** 2;
+      if (q < 1.25) a = Math.min(a, lerp(0.08, a, clamp((q - 0.8) / 0.45, 0, 1)));
+    }
+    const v = 8 + n * 10 + (n > 0.985 ? 60 : 0);
+    d[i] = v; d[i + 1] = v; d[i + 2] = v + 3; d[i + 3] = a * 255;
+  }
+  g.putImageData(img, 0, 0);
+})();
+
+// ---------- geometry helpers ----------
+function smooth(g, pts, closed) {
+  g.beginPath();
+  if (!closed) {
+    g.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length - 1; i++) {
+      const m = [(pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2];
+      g.quadraticCurveTo(pts[i][0], pts[i][1], m[0], m[1]);
+    }
+    const l = pts[pts.length - 1]; g.lineTo(l[0], l[1]);
+  } else {
+    const n = pts.length, m0 = [(pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2];
+    g.moveTo(m0[0], m0[1]);
+    for (let i = 1; i <= n; i++) {
+      const p = pts[i % n], q = pts[(i + 1) % n];
+      g.quadraticCurveTo(p[0], p[1], (p[0] + q[0]) / 2, (p[1] + q[1]) / 2);
+    }
+  }
+}
+const arcPts = (cx, cy, r, a0, a1, n = 16) => Array.from({ length: n + 1 }, (_, i) => { const a = lerp(a0, a1, i / n); return [cx + Math.cos(a) * r, cy + Math.sin(a) * r]; });
+const mix = (hex, k) => { const n = parseInt(hex.slice(1), 16); const r = n >> 16, g = (n >> 8) & 255, b = n & 255; return `rgb(${Math.round(lerp(r, 255, k))},${Math.round(lerp(g, 255, k))},${Math.round(lerp(b, 255, k))})`; };
+
+// one tube: unlit glass, or lit gas column with halo, white-hot core and top highlight
+function tube(g, path, col, lv, w = 9, coated = false) {
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  if (lv < 0.03) {
+    path(); g.strokeStyle = coated ? 'rgba(220,215,230,0.22)' : 'rgba(170,190,210,0.16)'; g.lineWidth = w; g.stroke();
+    path(); g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = w * 0.25; g.stroke();
+    return;
+  }
+  const L = Math.min(lv, 1.2);
+  g.save(); g.globalCompositeOperation = 'lighter';
+  path(); g.strokeStyle = col; g.globalAlpha = 0.22 * L; g.lineWidth = w * 3.2; g.shadowColor = col; g.shadowBlur = 46; g.stroke();
+  g.shadowBlur = 0;
+  path(); g.globalAlpha = 0.95 * L; g.lineWidth = w; g.stroke();
+  path(); g.strokeStyle = mix(col, 0.7); g.globalAlpha = 0.9 * L; g.lineWidth = w * 0.42; g.stroke();
+  g.restore();
+}
+function board(g, x0, y0, x1, y1, tint, lv, col) {
+  g.fillStyle = tint; g.beginPath(); g.roundRect(x0, y0, x1 - x0, y1 - y0, 10); g.fill();
+  g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 4; g.stroke();
+  if (lv > 0.03) { g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.10 * Math.min(lv, 1); g.fillStyle = col; g.fill(); g.restore(); }
+  // standoff screws
+  g.fillStyle = '#2a2a30';
+  for (const [x, y] of [[x0 + 10, y0 + 10], [x1 - 10, y0 + 10], [x0 + 10, y1 - 10], [x1 - 10, y1 - 10]]) { g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill(); }
+}
+function spill(g, x, y, r, col, lv) {
+  if (lv < 0.03) return;
+  g.save(); g.globalCompositeOperation = 'lighter';
+  const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.globalAlpha = 0.16 * Math.min(lv, 1.1); g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r); g.restore();
+}
+function electrodes(g, pts) { g.fillStyle = '#050505'; for (const [x, y] of pts) { g.beginPath(); g.roundRect(x - 6, y - 4, 12, 16, 3); g.fill(); } }
+function word(g, text, x, y, size, col, lv, align = 'center') {
+  g.font = `500 ${size}px Fredoka`; g.textAlign = align; g.textBaseline = 'middle';
+  if (lv < 0.03) { g.strokeStyle = 'rgba(190,200,215,0.18)'; g.lineWidth = size * 0.05; g.strokeText(text, x, y); return; }
+  const L = Math.min(lv, 1.2);
+  g.save(); g.globalCompositeOperation = 'lighter';
+  g.lineJoin = 'round'; g.strokeStyle = col; g.globalAlpha = 0.25 * L; g.lineWidth = size * 0.16; g.shadowColor = col; g.shadowBlur = 50; g.strokeText(text, x, y);
+  g.shadowBlur = 0; g.globalAlpha = 0.95 * L; g.lineWidth = size * 0.075; g.strokeText(text, x, y);
+  g.strokeStyle = mix(col, 0.75); g.globalAlpha = 0.9 * L; g.lineWidth = size * 0.028; g.strokeText(text, x, y);
+  g.restore();
+}
+
+// ---------- signs ----------
+const bellPts = [[-70, 45], [-55, 32], [-48, -10], [-35, -45], [-12, -62], [12, -62], [35, -45], [48, -10], [55, 32], [70, 45]];
+const treePts = [[0, -230], [-70, -130], [-35, -130], [-120, -20], [-70, -20], [-170, 110], [170, 110], [70, -20], [120, -20], [35, -130], [70, -130]];
+function starPts(cx, cy, R, r) { const p = []; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r : R; p.push([cx + Math.cos(a) * rr, cy + Math.sin(a) * rr]); } return p; }
+const ORN = [[-40, -95, GAS.pink], [30, -70, GAS.argon], [-60, 10, GAS.gold], [55, 30, GAS.neon], [-110, 85, GAS.argon], [0, 70, GAS.gold], [110, 80, GAS.pink], [-10, -10, GAS.white], [90, -5, GAS.gold], [-85, -60, GAS.neon]];
+
+function starLevel(t) {
+  // tries to strike, flickers pale, cracks dark; then the bird's spark brings it back
+  if (t < T.starTry) return { lv: 0, col: GAS.star, crack: t >= T.crack };
+  if (t < T.crack) {
+    const k = Math.floor(t * 24), r = hash(k);
+    const dying = (t - T.starTry) / (T.crack - T.starTry);
+    const col = dying > 0.5 ? '#d8ccff' : GAS.star;
+    return { lv: r > 0.35 + dying * 0.35 ? lerp(0.9, 0.35, dying) * (0.6 + r * 0.4) : 0, col, crack: false };
+  }
+  if (t < T.crack + 0.06) return { lv: 1.6, col: '#ffffff', crack: true, flash: true };
+  if (t < T.starLife) return { lv: 0, col: GAS.star, crack: true };
+  return { lv: strike(t, T.starLife, 1e9, 9), col: GAS.star, crack: false };
+}
+
+function drawFacade(g, t) {
+  g.drawImage(wall, WX0, WY0);
+  const L = {
+    open: strike(t, T.open, OFF.open, 1), bell: strike(t, T.bell, OFF.bell, 2), cane: strike(t, T.cane, OFF.cane, 3),
+    flake: strike(t, T.flake, OFF.flake, 4), noel: strike(t, T.noel, OFF.noel, 5), tree: strike(t, T.tree, OFF.tree, 6),
+    banner: strike(t, T.banner, T.bannerOff, 7)
+  };
+  // the first sign stutters before it holds
+  if (t > 0.6 && t < T.open) L.open = hash(Math.floor(t * 18)) > 0.82 ? 0.5 : 0;
+  const st = starLevel(t);
+
+  // light on the walls
+  spill(g, 260, 440, 380, GAS.neon, L.open); spill(g, 560, 300, 330, GAS.gold, L.bell); spill(g, 760, 420, 300, GAS.pink, L.cane);
+  spill(g, 1420, 280, 330, GAS.argon, L.flake); spill(g, 1575, 510, 380, GAS.green, L.noel); spill(g, 1100, 470, 480, GAS.green, L.tree);
+  spill(g, 1100, 230, 420, st.col, st.lv * 1.3); spill(g, 1100, 95, 620, GAS.warm, L.banner);
+
+  // OPEN LATE
+  board(g, 120, 380, 400, 500, '#2a0b0d', L.open, GAS.neon);
+  word(g, 'OPEN', 260, 428, 74, GAS.neon, L.open);
+  word(g, 'LATE TONIGHT', 260, 476, 24, GAS.neon, L.open);
+  // bell
+  board(g, 470, 205, 650, 400, '#2a200a', L.bell, GAS.gold);
+  tube(g, () => { g.save(); g.translate(560, 295); smooth(g, bellPts, false); g.restore(); }, GAS.gold, L.bell, 9, true);
+  tube(g, () => { g.beginPath(); g.arc(560, 355, 11, 0, Math.PI * 2); }, GAS.gold, L.bell, 7, true);
+  tube(g, () => { g.beginPath(); g.moveTo(490, 340); g.lineTo(630, 340); }, GAS.gold, L.bell, 7, true);
+  electrodes(g, [[490, 350], [630, 350]]);
+  // candy cane, alternate stripe circuits swap on the beat
+  board(g, 690, 300, 830, 545, '#24081a', L.cane, GAS.pink);
+  const canePath = () => { g.beginPath(); const p = arcPts(745, 365, 34, 0, -Math.PI, 18); g.moveTo(779, 520); g.lineTo(779, 365); for (const q of p) g.lineTo(q[0], q[1]); g.lineTo(711, 392); };
+  tube(g, canePath, GAS.pink, L.cane, 12, true);
+  const ph = Math.floor(t / BEAT) % 2;
+  for (let i = 0; i < 6; i++) {
+    const y = 395 + i * 22;
+    tube(g, () => { g.beginPath(); g.moveTo(770, y + 8); g.lineTo(788, y - 6); }, GAS.white, L.cane * (i % 2 === ph ? 1 : 0.0), 4, true);
+  }
+  electrodes(g, [[779, 525], [711, 396]]);
+  // snowflake (argon-mercury: clear glass, blue)
+  board(g, 1330, 190, 1510, 370, '#0a1626', L.flake, GAS.argon);
+  for (let k = 0; k < 6; k++) {
+    const a = k * Math.PI / 3, c = Math.cos(a), s = Math.sin(a), x = 1420, y = 280;
+    tube(g, () => {
+      g.beginPath(); g.moveTo(x + c * 10, y + s * 10); g.lineTo(x + c * 70, y + s * 70);
+      const bx = x + c * 45, by = y + s * 45; const a1 = a + 0.6, a2 = a - 0.6;
+      g.moveTo(bx + Math.cos(a1) * 22, by + Math.sin(a1) * 22); g.lineTo(bx, by); g.lineTo(bx + Math.cos(a2) * 22, by + Math.sin(a2) * 22);
+    }, L.flake > 0 && t - T.flake < 0.6 ? '#9a7dff' : GAS.argon, L.flake, 7);
+  }
+  // NOEL
+  board(g, 1360, 450, 1790, 575, '#062014', L.noel, GAS.green);
+  word(g, 'NOEL', 1575, 506, 96, GAS.green, L.noel);
+  // the tree
+  board(g, 925, 160, 1275, 680, '#071a10', Math.max(L.tree, st.lv * 0.6), GAS.green);
+  tube(g, () => { g.save(); g.translate(1100, 500); smooth(g, treePts, true); g.restore(); }, GAS.green, L.tree, 10, true);
+  tube(g, () => { g.beginPath(); g.moveTo(1080, 612); g.lineTo(1080, 650); g.lineTo(1120, 650); g.lineTo(1120, 612); }, GAS.neon, L.tree, 8);
+  electrodes(g, [[1082, 655], [1118, 655]]);
+  for (let i = 0; i < ORN.length; i++) {
+    const [ox, oy, col] = ORN[i];
+    const lv = strike(t, T.orn + i * 0.125, OFF.tree, 10 + i);
+    tube(g, () => { g.beginPath(); g.arc(1100 + ox, 500 + oy, 9, 0, Math.PI * 2); }, col, lv, 6, true);
+  }
+  // the star (crack leaves a gap until it is relit)
+  const sp = starPts(1100, 232, 46, 19);
+  const starPath = () => {
+    g.beginPath();
+    if (st.crack) { g.moveTo(sp[1][0], sp[1][1]); for (let i = 2; i < 10; i++) g.lineTo(sp[i][0], sp[i][1]); g.lineTo(sp[0][0] - 4, sp[0][1] + 10); }
+    else { g.moveTo(sp[0][0], sp[0][1]); for (let i = 1; i < 10; i++) g.lineTo(sp[i][0], sp[i][1]); g.closePath(); }
+  };
+  tube(g, starPath, st.col, st.lv, 9, true);
+  if (st.flash) { g.save(); g.globalCompositeOperation = 'lighter'; g.fillStyle = 'rgba(255,255,255,0.9)'; g.beginPath(); g.arc(1110, 196, 26, 0, 7); g.fill(); g.restore(); }
+  // banner across the top
+  board(g, 640, 40, 1560, 150, '#241a08', L.banner, GAS.warm);
+  word(g, 'MERRY CHRISTMAS', 1100, 96, 78, GAS.warm, L.banner);
+  return L;
+}
+
+// ---------- the bird: one tube per pose, switched, never tweened ----------
+const POSE = {
+  perch: [[-30, 0], [-12, -8], [2, -20], [16, -26], [28, -22], [36, -18], [26, -14], [20, -6], [10, 6], [-6, 10], [-18, 8]],
+  up: [[-34, 0], [-12, -6], [-26, -44], [-2, -16], [8, -50], [14, -16], [28, -20], [38, -16], [24, -6], [6, 6], [-14, 6]],
+  down: [[-34, -6], [-10, -6], [-22, 26], [0, 0], [6, 30], [16, -2], [28, -14], [38, -10], [24, -18], [4, -14], [-14, -12]],
+  crouch: [[-30, 4], [-10, -2], [4, -12], [18, -14], [30, -8], [38, -4], [26, 0], [16, 8], [0, 12], [-16, 10]]
+};
+const PERCH = [[262, 376], [560, 201], [760, 296], [1010, 375], [1152, 222]];
+function birdState(t) {
+  if (t < T.bird) return null;
+  const hop = Math.floor((t - T.hop0) / T.hopLen);
+  if (t < T.hop0 || hop >= PERCH.length - 1) {
+    const p = t < T.hop0 ? PERCH[0] : PERCH[PERCH.length - 1];
+    const crouchBeat = Math.floor(t / BEAT) % 4 === 3;
+    return { x: p[0], y: p[1], pose: crouchBeat ? 'crouch' : 'perch', dir: 1, spark: t < T.starLife - 0.3 };
+  }
+  const u = (t - T.hop0) - hop * T.hopLen;
+  const a = PERCH[hop], b = PERCH[hop + 1];
+  if (u < 0.75) return { x: a[0], y: a[1], pose: u > 0.5 ? 'crouch' : 'perch', dir: Math.sign(b[0] - a[0]) || 1, spark: true };
+  // flight: stepped positions on 8ths
+  const k = Math.min(Math.floor((u - 0.75) / 0.125), 7), f = (k + 1) / 8;
+  const x = lerp(a[0], b[0], f), y = lerp(a[1], b[1], f) - Math.sin(f * Math.PI) * 120;
+  return { x, y: f >= 1 ? b[1] : y, pose: f >= 1 ? 'perch' : (k % 2 ? 'down' : 'up'), dir: Math.sign(b[0] - a[0]) || 1, spark: true };
+}
+function drawBird(g, t) {
+  const s = birdState(t); if (!s) return;
+  const lv = strike(t, T.bird, 1e9, 11);
+  g.save(); g.translate(s.x, s.y - 26); g.scale(s.dir, 1);
+  tube(g, () => smooth(g, POSE[s.pose], true), GAS.bird, lv, 6, true);
+  tube(g, () => { g.beginPath(); g.arc(20, s.pose === 'down' ? -12 : -16, 2.5, 0, 7); }, GAS.pink, lv, 4, true);
+  if (s.pose === 'perch' || s.pose === 'crouch') tube(g, () => { g.beginPath(); g.moveTo(0, 12); g.lineTo(0, 26); }, GAS.bird, lv, 4, true);
+  if (s.spark) {
+    const pulse = 0.7 + 0.3 * Math.sin(t * 20);
+    g.globalCompositeOperation = 'lighter';
+    const gr = g.createRadialGradient(44, -16, 0, 44, -16, 22); gr.addColorStop(0, `rgba(255,245,200,${pulse})`); gr.addColorStop(1, 'rgba(255,200,80,0)');
+    g.fillStyle = gr; g.fillRect(20, -40, 48, 48);
+  }
+  g.restore();
+}
+
+// ---------- camera ----------
+const CAM = [[0, 262, 430, 2.3], [3.6, 262, 435, 2.05], [5.3, 960, 560, 1.0], [9.2, 980, 560, 1.0], [10.6, 1100, 330, 1.75], [13.6, 1100, 340, 1.65],
+  [14.9, 520, 420, 1.35], [17.5, 700, 380, 1.3], [21.0, 1060, 360, 1.45], [22.4, 1110, 250, 2.3], [24.2, 1105, 280, 1.9], [25.6, 1000, 500, 0.92],
+  [32.5, 980, 520, 0.95], [36.0, 1100, 330, 1.35], [42, 1100, 360, 1.6]];
+function cam(t) {
+  let i = 0; while (i < CAM.length - 2 && t > CAM[i + 1][0]) i++;
+  const a = CAM[i], b = CAM[i + 1], f = ss((t - a[0]) / (b[0] - a[0]));
+  return { x: lerp(a[1], b[1], f), y: lerp(a[2], b[2], f), s: lerp(a[3], b[3], f) };
+}
+
+// ---------- reflections, rain ----------
+const R = mk(1360, 260), RG = R.getContext('2d'), RB = mk(1360, 260), RBG = RB.getContext('2d');
+function render(t) {
+  const c = cam(t);
+  X.setTransform(1, 0, 0, 1, 0, 0); X.fillStyle = '#000'; X.fillRect(0, 0, W, H);
+  const toScreen = () => X.setTransform(c.s, 0, 0, c.s, W / 2 - c.x * c.s, H / 2 - c.y * c.s);
+  // facade, half-res, for the wet street (rows y 260..780)
+  RG.setTransform(0.5, 0, 0, 0.5, -WX0 * 0.5, -260 * 0.5); RG.clearRect(-1e4, -1e4, 2e4, 2e4);
+  drawFacade(RG, t); drawBird(RG, t);
+  RBG.clearRect(0, 0, RB.width, RB.height); RBG.filter = 'blur(3px)'; RBG.drawImage(R, 0, 0); RBG.filter = 'none';
+  toScreen();
+  // street: mirrored facade in strips, rippled
+  X.fillStyle = '#060607'; X.fillRect(WX0, GROUND, WX1 - WX0, 700);
+  for (let k = 0; k < 130; k++) {
+    const dy = k * 4, sy = (GROUND - dy - 260) * 0.5; if (sy < 0) break;
+    const dx = Math.sin(k * 0.55 + t * 5) * (1.5 + k * 0.05) + Math.sin(k * 1.7 - t * 3.3) * 1.2;
+    X.globalAlpha = 0.85 - k * 0.004;
+    X.drawImage(RB, 0, sy - 2, RB.width, 2, WX0 + dx, GROUND + dy, (WX1 - WX0), 4);
+  }
+  X.globalAlpha = 1; X.drawImage(asphalt, WX0, GROUND);
+  // rain rings on the ground
+  X.strokeStyle = 'rgba(200,210,230,0.35)'; X.lineWidth = 1.2;
+  for (let j = 0; j < 40; j++) {
+    const p = 0.7 + hash(j) * 0.9, cyc = Math.floor((t + hash(j + 50) * p) / p), u = ((t + hash(j + 50) * p) / p) - cyc;
+    const x = WX0 + hash(j * 13 + cyc * 7.1) * (WX1 - WX0), y = GROUND + 15 + hash(j * 5 + cyc * 3.3) * 330;
+    X.globalAlpha = (1 - u) * 0.8; X.beginPath(); X.ellipse(x, y, 3 + u * 22, (3 + u * 22) * 0.28, 0, 0, 7); X.stroke();
+  }
+  X.globalAlpha = 1;
+  // facade
+  X.save(); X.beginPath(); X.rect(WX0, WY0, WX1 - WX0, GROUND - WY0); X.clip();
+  drawFacade(X, t); drawBird(X, t); X.restore();
+  // rain in screen space
+  X.setTransform(1, 0, 0, 1, 0, 0);
+  X.strokeStyle = 'rgba(190,205,235,0.22)'; X.lineWidth = 1.4; X.beginPath();
+  for (let i = 0; i < 520; i++) {
+    const sp = 1500 + hash(i * 3) * 700, y = ((hash(i) * 1300 + t * sp) % 1300) - 110, x = ((hash(i * 7) * 2100 - y * 0.18) % 2100 + 2100) % 2100 - 90;
+    const len = 18 + hash(i * 11) * 26; X.moveTo(x, y); X.lineTo(x + len * 0.18, y + len);
+  }
+  X.stroke();
+  // credit (printed type, lit by the star)
+  if (t > T.credit) {
+    const a = ss((t - T.credit) / 0.8);
+    X.globalAlpha = a * 0.85; X.fillStyle = '#e8e0c8'; X.font = '500 28px Fredoka'; X.textAlign = 'center';
+    X.fillText('THE LAST STAR  ·  made in code with Lemo-Opuscar', W / 2, H - 70);
+    X.globalAlpha = 1;
+  }
+  // vignette, fade
+  const vg = X.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, H * 0.95); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.6)');
+  X.fillStyle = vg; X.fillRect(0, 0, W, H);
+  const fade = Math.max(1 - ss(t / 0.6), ss((t - (T.DUR - 0.7)) / 0.7));
+  if (fade > 0) { X.fillStyle = `rgba(0,0,0,${fade})`; X.fillRect(0, 0, W, H); }
+}
+window.render = render;
+
+// ---------- texts for readcheck ----------
+window.TEXTS = (t) => {
+  const c = cam(t), out = [];
+  const box = (id, text, x0, y0, x1, y1, pass) => {
+    const f = (x, y) => [W / 2 + (x - c.x) * c.s, H / 2 + (y - c.y) * c.s];
+    const [a, b] = f(x0, y0), [d, e] = f(x1, y1);
+    out.push({ id, text, x0: a, y0: b, x1: d, y1: e, ...(pass ? { pass: true } : {}) });
+  };
+  if (t > T.open + 0.36 && t < OFF.open) box('open', 'OPEN LATE TONIGHT', 130, 390, 390, 490);
+  if (t > T.noel + 0.36 && t < OFF.noel) box('noel', 'NOEL', 1460, 460, 1690, 555);
+  if (t > T.banner + 0.36 && t < T.bannerOff) box('banner', 'MERRY CHRISTMAS', 760, 55, 1440, 140);
+  if (t > T.credit) out.push({ id: 'credit', text: 'credit', x0: 400, y0: H - 100, x1: 1520, y1: H - 40, pass: true });
+  return out.filter(o => o.x0 >= 0 && o.y0 >= 0 && o.x1 <= W && o.y1 <= H || o.pass);
+};
+
+// ---------- sound cues ----------
+const EV = [];
+EV.push({ t: T.open, type: 'strike', note: 0 });
+['bell', 'cane', 'flake', 'noel', 'tree'].forEach((k, i) => EV.push({ t: T[k], type: 'strike', note: i + 1 }));
+EV.push({ t: T.starTry, type: 'crackle', dur: T.crack - T.starTry });
+EV.push({ t: T.crack, type: 'crack' });
+EV.push({ t: T.bird, type: 'strike', note: 7 });
+for (let h = 0; h < PERCH.length - 1; h++) {
+  const t0 = T.hop0 + h * T.hopLen;
+  EV.push({ t: t0 + 0.5, type: 'relay' });
+  for (let k = 0; k < 8; k++) EV.push({ t: t0 + 0.75 + k * 0.125, type: 'flap' });
+  EV.push({ t: t0 + 1.75, type: 'land' });
+}
+EV.push({ t: T.starLife - 0.3, type: 'spark' });
+EV.push({ t: T.starLife, type: 'life' });
+ORN.forEach((_, i) => EV.push({ t: T.orn + i * 0.125, type: 'relay', soft: 1 }));
+EV.push({ t: T.banner, type: 'strike', note: 9 });
+Object.values(OFF).forEach((t, i) => EV.push({ t, type: 'off', note: 5 - i }));
+EV.push({ t: T.bannerOff, type: 'off', note: -1 });
+window.EV = EV.sort((a, b) => a.t - b.t);
+
+document.fonts.load('500 40px Fredoka').then(() => document.fonts.ready).then(() => { render(0); window.READY = true; });
+</script></body></html>
